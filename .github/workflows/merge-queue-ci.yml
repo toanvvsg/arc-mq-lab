@@ -1,10 +1,12 @@
-name: Merge Queue CI
+name: Tiered Merge Queue CI
 
 on:
   pull_request:
     branches: [main]
   merge_group:
     types: [checks_requested]
+  push:
+    branches: [main]
 
 permissions:
   contents: read
@@ -12,7 +14,6 @@ permissions:
 jobs:
   verify:
     name: verify
-    # Defense-in-depth: never run on fork PRs, even if accidentally approved
     if: >-
       github.event_name == 'merge_group' ||
       (github.event_name == 'pull_request' &&
@@ -25,7 +26,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Print runner & event context
+      - name: Print context
         run: |
           echo "Event:    ${{ github.event_name }}"
           echo "Ref:      ${{ github.ref }}"
@@ -33,10 +34,27 @@ jobs:
           echo "Runner:   ${{ runner.name }}"
           echo "Hostname: $(hostname)"
 
-      - name: Run repo checks
+      - name: Stage 1 - Fast PR Check
+        run: ./scripts/fast-test.sh
+
+      - name: Stage 2 - Deep Merge Queue Check
+        if: github.event_name == 'merge_group'
+        run: ./scripts/deep-test.sh
+
+  post-merge:
+    name: post-merge
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: arc-mq-runners
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Post-merge verification on main
         run: |
-          if [ -x ./test.sh ]; then
-            ./test.sh
-          else
-            echo "No test.sh found — passing by default."
-          fi
+          echo "[POST-MERGE] Commit ${{ github.sha }} landed on main!"
+          echo "Runner: ${{ runner.name }} ($(hostname))"
+          ./scripts/fast-test.sh
+          ./scripts/deep-test.sh
