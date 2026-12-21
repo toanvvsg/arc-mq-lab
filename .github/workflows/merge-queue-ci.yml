@@ -1,0 +1,42 @@
+name: Merge Queue CI
+
+on:
+  pull_request:
+    branches: [main]
+  merge_group:
+    types: [checks_requested]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: verify
+    # Defense-in-depth: never run on fork PRs, even if accidentally approved
+    if: >-
+      github.event_name == 'merge_group' ||
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: arc-mq-runners
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Print runner & event context
+        run: |
+          echo "Event:    ${{ github.event_name }}"
+          echo "Ref:      ${{ github.ref }}"
+          echo "SHA:      ${{ github.sha }}"
+          echo "Runner:   ${{ runner.name }}"
+          echo "Hostname: $(hostname)"
+
+      - name: Run repo checks
+        run: |
+          if [ -x ./test.sh ]; then
+            ./test.sh
+          else
+            echo "No test.sh found — passing by default."
+          fi
